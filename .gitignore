@@ -1,0 +1,22 @@
+# Databricks CLI & Bundle local state / auth
+.databricks/
+.databrickscfg
+*.token
+*.pat
+
+# Environment & secrets
+.env
+.env.*
+*credentials*
+*secret*
+
+# Python & IDE artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.idea/
+.DS_Store
+
+# Power BI local cache files (commit only the credential-scrubbed .pbix/.pbit)
+*.pbix.bak
