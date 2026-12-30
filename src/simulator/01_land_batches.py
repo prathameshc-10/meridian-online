@@ -1,4 +1,8 @@
 # Databricks notebook source
+# /// script
+# [tool.databricks.environment]
+# environment_version = "6"
+# ///
 # MAGIC %md
 # MAGIC # Meridian Online — Parameterized Landing Simulator (`01_land_batches.py`)
 # MAGIC Simulates incremental batch file arrivals into `/Volumes/<catalog>/<landing_schema>/raw_files/<entity>/batch_<NNN>/`.
@@ -10,9 +14,9 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
 # 1. Declare job/notebook parameters via widgets
-dbutils.widgets.text("catalog", "meridian_t07", "1. Target Catalog")
+dbutils.widgets.text("catalog", "meridian_t05", "1. Target Catalog")
 dbutils.widgets.text(
-    "schema_prefix", "", "2. Schema Prefix (e.g. t07_ if workspace)"
+    "schema_prefix", "", "2. Schema Prefix (e.g. t05_ if workspace)"
 )
 dbutils.widgets.text("batch_number", "1", "3. Batch Number (1..5 or auto)")
 dbutils.widgets.text("rows_per_batch", "3000", "4. Max Fact Rows per Batch")
@@ -299,3 +303,7 @@ clean_returns.unpersist()
 print("\n=== Batch Landing Summary ===")
 for k, v in summary_counts.items():
   print(f"  {k:<13}: {v} rows")
+
+# COMMAND ----------
+
+
