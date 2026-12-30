@@ -69,3 +69,59 @@
 * **Deduplication:** Static dimensions (`dim_date`, `dim_web_site`, `dim_web_page`, `dim_item`) keep the latest arrival per surrogate key. Fact records rank duplicates deterministically by `(valid_payload_priority, _batch_id, _ingested_at, _source_file)` so valid records win rank `1` and duplicates route to quarantine.
 * **Reconciliation Invariant:** Every Bronze fact row satisfies either all `DROP` constraints (entering `silver.<fact>`) or their negation (entering `ops.quarantine_<fact>` with structured `quarantine_reasons`), ensuring `COUNT(bronze) = COUNT(silver) + COUNT(ops.quarantine)`.
 * **Customer SCD Type 2 (`AUTO CDC`):** `silver.dim_customer` uses `create_auto_cdc_flow` (`stored_as_scd_type = 2`) keyed on `customer_sk`, tracking changes to `preferred_customer_flag`, `is_preferred_customer`, and `customer_email`. Sequencing maps `_batch_id` to aligned business effective dates (`1990-01-01` for Batch 1, `1999-01-01` for Batch 2, `2000-01-01` for Batch 3, and `make_date(1997 + _batch_id, 1, 1)` thereafter) so `__START_AT` and `__END_AT` support point-in-time joins against historical TPC-DS transaction dates in Phase 3.
+
+---
+
+## 3. Phase 3: Gold Star Schema & Unity Catalog Metric View
+
+### Conformed Star Schema Diagram
+```mermaid
+erDiagram
+    DIM_DATE ||--o{ FCT_WEB_SALES : "sold_date_sk / ship_date_sk"
+    DIM_DATE ||--o{ FCT_WEB_RETURNS : "returned_date_sk / sold_date_sk"
+    DIM_WEB_SITE ||--o{ FCT_WEB_SALES : "web_site_sk (RLS)"
+    DIM_WEB_SITE ||--o{ FCT_WEB_RETURNS : "web_site_sk (RLS)"
+    DIM_WEB_PAGE ||--o{ FCT_WEB_SALES : "web_page_sk"
+    DIM_WEB_PAGE ||--o{ FCT_WEB_RETURNS : "web_page_sk"
+    DIM_ITEM ||--o{ FCT_WEB_SALES : "item_sk"
+    DIM_ITEM ||--o{ FCT_WEB_RETURNS : "item_sk"
+    DIM_CUSTOMER ||--o{ FCT_WEB_SALES : "customer_version_sk (PIT @ sold_date)"
+    DIM_CUSTOMER ||--o{ FCT_WEB_RETURNS : "customer_version_sk (PIT @ returned_date)"
+    FCT_WEB_SALES ||--o| FCT_WEB_RETURNS : "(order_number, item_sk)"
+
+    FCT_WEB_SALES {
+        string sales_line_key PK
+        bigint order_number
+        bigint item_sk FK
+        bigint customer_version_sk FK
+        bigint web_site_sk FK
+        bigint web_page_sk FK
+        bigint sold_date_sk FK
+        int quantity
+        int ship_delay_days
+        boolean is_conversion_page_type
+        decimal gross_sales_amount
+        decimal net_profit
+    }
+    FCT_WEB_RETURNS {
+        string return_line_key PK
+        bigint order_number
+        bigint item_sk FK
+        bigint customer_version_sk FK
+        bigint web_site_sk FK
+        bigint returned_date_sk FK
+        int return_quantity
+        decimal return_amount
+        decimal return_net_loss
+    }
+    DIM_CUSTOMER {
+        bigint customer_version_sk PK
+        bigint customer_sk
+        string customer_id
+        string customer_full_name
+        string customer_email
+        string preferred_customer_flag
+        date valid_from_date
+        date valid_to_date
+        boolean is_current_version
+    }
