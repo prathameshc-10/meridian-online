@@ -9,7 +9,7 @@ except ImportError:
 from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
-CATALOG = spark.conf.get("meridian.catalog", "meridian_t07").strip()
+CATALOG = spark.conf.get("meridian.catalog", "meridian_t05").strip()
 SCHEMA_PREFIX = spark.conf.get("meridian.schema_prefix", "").strip()
 
 BRONZE_SCHEMA = f"{SCHEMA_PREFIX}bronze"

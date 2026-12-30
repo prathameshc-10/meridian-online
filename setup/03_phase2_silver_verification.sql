@@ -1,9 +1,8 @@
 -- ============================================================================
 -- PHASE 2 Verification: Reconciliation, Quarantine Breakdown & SCD Type 2
--- Replace meridian_t07 with your meridian_tNN catalog.
 -- ============================================================================
 
-USE CATALOG meridian_t07;
+USE CATALOG meridian_t05;
 
 -- 1. Reconciliation Proof: Bronze rows == Silver rows + Quarantine rows (variance = 0)
 -- Take screenshot -> evidence/p2_bronze_silver_reconciliation.png

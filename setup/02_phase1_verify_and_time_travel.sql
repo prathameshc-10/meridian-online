@@ -1,6 +1,5 @@
 -- ============================================================================
 -- PHASE 1 (Steps 7 & 8): Incremental Batch Proof, Lineage & Delta Time Travel
--- Replace meridian_t07 with your meridian_tNN catalog.
 -- ============================================================================
 
 USE CATALOG meridian_t05;
