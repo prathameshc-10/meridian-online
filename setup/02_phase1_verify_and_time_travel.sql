@@ -3,11 +3,11 @@
 -- Replace meridian_t07 with your meridian_tNN catalog.
 -- ============================================================================
 
-USE CATALOG meridian_t07;
+USE CATALOG meridian_t05;
 
 -- 1. Inspect raw batch files landed in the Managed Volume
 SELECT path, size, modification_time
-FROM list_files('/Volumes/meridian_t07/landing/raw_files/')
+FROM list_files('/Volumes/meridian_t05/landing/raw_files/')
 WHERE path LIKE '%.parquet'
 ORDER BY path;
 
@@ -35,8 +35,8 @@ DESCRIBE HISTORY bronze.web_sales;
 -- 4. Time-travel query: compare earlier table version (after Batch 1) vs current state (after Batch 3)
 -- Note: Check DESCRIBE HISTORY output above to pick the exact version number for Update 1 (typically version 1 or 2)
 -- Take screenshot -> evidence/p1_delta_time_travel.png
-SELECT 'version_1_snapshot' AS snapshot, COUNT(*) AS total_rows, COUNT(DISTINCT _batch_id) AS batches_present
-FROM bronze.web_sales VERSION AS OF 1
+SELECT 'version_2_snapshot' AS snapshot, COUNT(*) AS total_rows, COUNT(DISTINCT _batch_id) AS batches_present
+FROM bronze.web_sales VERSION AS OF 2
 UNION ALL
 SELECT 'current_version',                COUNT(*),               COUNT(DISTINCT _batch_id)
 FROM bronze.web_sales;
