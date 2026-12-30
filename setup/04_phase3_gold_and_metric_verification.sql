@@ -23,21 +23,32 @@ FROM gold.fct_web_returns;
 
 -- 2. Prove Point-in-Time SCD Type 2 Join: Repeat Cohort A customers (customer_sk <= 150)
 --    bind to DIFFERENT historical customer_version_sk & loyalty flags across 1998, 1999, and 2000 orders!
+WITH customer_versions AS (
+  SELECT
+    customer_sk,
+    COUNT(DISTINCT customer_version_sk) AS distinct_versions
+  FROM gold.fct_web_sales
+  WHERE customer_sk <= 150
+  GROUP BY customer_sk
+  HAVING COUNT(DISTINCT customer_version_sk) >= 2
+)
 SELECT
   f.customer_sk,
   c.customer_id,
   YEAR(f.sold_date) AS order_year,
   f.sold_date,
   f.customer_version_sk,
+  cv.distinct_versions,
   c.preferred_customer_flag AS loyalty_tier_at_order_time,
   c.valid_from_date,
   c.valid_to_date,
   c.is_current_version
 FROM gold.fct_web_sales f
+JOIN customer_versions cv
+  ON f.customer_sk = cv.customer_sk
 JOIN gold.dim_customer c
   ON f.customer_version_sk = c.customer_version_sk
 WHERE f.customer_sk <= 150
-QUALIFY COUNT(DISTINCT f.customer_version_sk) OVER (PARTITION BY f.customer_sk) >= 2
 ORDER BY f.customer_sk, f.sold_date
 LIMIT 25;
 
