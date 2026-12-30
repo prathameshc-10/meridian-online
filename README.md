@@ -39,3 +39,33 @@
 * `system.billing.usage`: `[Readable / Blocked - fill after running probe]`
 * `system.query.history`: `[Readable / Blocked - fill after running probe]`
 * `system.access.table_lineage`: `[Readable / Blocked - fill after running probe]`
+
+---
+
+## 2. Phase 2: Silver Layer Data Contract
+
+### Naming & Typing Rules
+* **Prefix Stripping:** Legacy TPC-DS column prefixes (`ws_`, `wr_`, `c_`, `i_`, `wp_`, `web_`, `d_`) are renamed to business-friendly `snake_case` across all `silver.*` tables.
+* **Explicit Casting:** Surrogate keys and order numbers cast to `BIGINT`; quantities and calendar attributes cast to `INT`; monetary measures cast to `DECIMAL(12,2)` (or `DECIMAL(10,2)` on unit catalog prices); `Y`/`N` flags map to `BOOLEAN`; integer date keys (`*_date_sk`) join against `silver.dim_date` to expose native `DATE` columns (`sold_date`, `ship_date`, `returned_date`).
+* **Lineage Retention:** `_batch_id`, `_ingested_at`, and `_source_file` carry forward from Bronze into Silver and `ops.quarantine_*`.
+
+### Fact Validity Expectations & Violation Actions
+
+| Table | Expectation Name | Rule (SQL Constraint) | Action | Justification |
+| :--- | :--- | :--- | :--- | :--- |
+| `silver.web_sales` | `has_batch_lineage` | `_batch_id IS NOT NULL AND _source_file IS NOT NULL` | `FAIL UPDATE` | Missing file lineage indicates broken ingestion mechanics rather than source noise; stop immediately |
+| `silver.web_sales` | `has_promo_reference` | `promo_sk IS NOT NULL` | `KEEP & RECORD` | Organic orders legitimately lack a promotion key; retain revenue rows while monitoring promo coverage |
+| `silver.web_sales` | `valid_business_keys` | `order_number IS NOT NULL AND item_sk IS NOT NULL AND customer_sk IS NOT NULL AND web_site_sk IS NOT NULL` | `DROP & QUARANTINE` | Rows missing grain keys, customer FK, or row-filter site FK cannot be attributed or governed by RLS |
+| `silver.web_sales` | `valid_monetary_and_qty` | `quantity > 0 AND sales_price >= 0 AND net_paid >= 0` | `DROP & QUARANTINE` | Negative sales amounts or non-positive quantities corrupt revenue and AOV; refunds belong in `web_returns` |
+| `silver.web_sales` | `valid_ship_delay_not_before_sold` | `sold_date IS NOT NULL AND ship_date IS NOT NULL AND ship_date >= sold_date` | `DROP & QUARANTINE` | Physical shipments cannot precede order dates; ship-delay outliers skew SLA metrics (Package 05 challenge) |
+| `silver.web_sales` | `unique_sales_order_item_key` | `_record_occurrence = 1` | `DROP & QUARANTINE` | Enforces 1 row per `(order_number, item_sk)` in Silver and routes duplicate arrivals to `ops.quarantine_web_sales` |
+| `silver.web_returns` | `has_batch_lineage` | `_batch_id IS NOT NULL AND _source_file IS NOT NULL` | `FAIL UPDATE` | Halts update if pipeline metadata contract is broken |
+| `silver.web_returns` | `has_return_reason` | `return_reason_sk IS NOT NULL` | `KEEP & RECORD` | Return financial impact remains valid even when a customer omits a return reason code |
+| `silver.web_returns` | `valid_return_keys` | `order_number IS NOT NULL AND item_sk IS NOT NULL AND returned_date IS NOT NULL` | `DROP & QUARANTINE` | Missing `(order_number, item_sk)` prevents linking returns back to `web_sales` |
+| `silver.web_returns` | `valid_return_amounts_and_qty` | `return_quantity > 0 AND return_amount >= 0` | `DROP & QUARANTINE` | Negative return amounts distort cross-fact return rates |
+| `silver.web_returns` | `unique_return_order_item_key` | `_record_occurrence = 1` | `DROP & QUARANTINE` | Enforces 1 row per `(order_number, item_sk)` in Silver and routes duplicates to `ops.quarantine_web_returns` |
+
+### Uniqueness, Quarantine Reconciliation & SCD Type 2 Rules
+* **Deduplication:** Static dimensions (`dim_date`, `dim_web_site`, `dim_web_page`, `dim_item`) keep the latest arrival per surrogate key. Fact records rank duplicates deterministically by `(valid_payload_priority, _batch_id, _ingested_at, _source_file)` so valid records win rank `1` and duplicates route to quarantine.
+* **Reconciliation Invariant:** Every Bronze fact row satisfies either all `DROP` constraints (entering `silver.<fact>`) or their negation (entering `ops.quarantine_<fact>` with structured `quarantine_reasons`), ensuring `COUNT(bronze) = COUNT(silver) + COUNT(ops.quarantine)`.
+* **Customer SCD Type 2 (`AUTO CDC`):** `silver.dim_customer` uses `create_auto_cdc_flow` (`stored_as_scd_type = 2`) keyed on `customer_sk`, tracking changes to `preferred_customer_flag`, `is_preferred_customer`, and `customer_email`. Sequencing maps `_batch_id` to aligned business effective dates (`1990-01-01` for Batch 1, `1999-01-01` for Batch 2, `2000-01-01` for Batch 3, and `make_date(1997 + _batch_id, 1, 1)` thereafter) so `__START_AT` and `__END_AT` support point-in-time joins against historical TPC-DS transaction dates in Phase 3.
