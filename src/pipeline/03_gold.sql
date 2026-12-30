@@ -1,2 +1,0 @@
--- (Phase 3) Star schema & point-in-time joins
--- Placeholder

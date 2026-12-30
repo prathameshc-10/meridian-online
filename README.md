@@ -125,3 +125,26 @@ erDiagram
         date valid_to_date
         boolean is_current_version
     }
+
+---
+
+## 4. Phase 4: Unity Catalog Governance & Security Model
+
+### Governed Tag Taxonomy
+| Governed Tag Key | Allowed Values | Target Objects |
+| :--- | :--- | :--- |
+| `sensitivity_level` | `public`, `internal`, `confidential`, `restricted` | All 6 schemas + sensitive Gold columns |
+| `personal_data_type` | `none`, `direct_pii_email`, `direct_pii_name`, `financial_profit` | `gold.dim_customer` PII columns & `gold.fct_web_sales.net_profit` |
+| `medallion_layer` | `landing`, `bronze`, `silver`, `gold`, `governance`, `operations` | `meridian_t05` schemas |
+
+### Role-Based & Entitlement-Driven Access Matrix
+| Principal / Persona | Catalog & Schema Access | Row Visibility (`web_site` RLS) | `customer_email` & `customer_full_name` | `net_profit` (`ws_net_profit`) |
+| :--- | :--- | :--- | :--- | :--- |
+| **`t05_admins` + `t05_pii_readers`** (Executive / Compliance Admin) | `gold` (plus owner access for admin) | **All web sites** (`is_account_group_member('t05_admins')`) | **Unmasked** cleartext | **Unmasked** `DECIMAL(12,2)` |
+| **`t05_admins` only** (Platform / Operations Admin — default setup) | `gold` (plus owner access for admin) | **All web sites** | **Masked** (`j***@domain.com`, `J. [REDACTED]`) | **Masked** (`NULL`) |
+| **Entitled Analyst + `t05_pii_readers`** (Regional Finance / CRM Lead) | `meridian_t05.gold` **only** | **Entitled subset** (multi-site rows in `gov.site_entitlements`) | **Unmasked** cleartext | **Unmasked** `DECIMAL(12,2)` |
+| **Standard Business User** (`account users`, in neither group) | `meridian_t05.gold` **only** | **Entitled subset** (multi-site rows in `gov.site_entitlements`; 0 rows if unmapped) | **Masked** (`j***@domain.com`, `J. [REDACTED]`) | **Masked** (`NULL`, propagating `NULL` to `MEASURE(net_profit)`) |
+
+### Pipeline Refresh Identity & Silent-Filtering Safeguards
+* **Owner Refresh Identity:** `meridian_t05_pipeline` refreshes under the pipeline owner's identity. No row filters or column masks are placed on `bronze.*` or `silver.*` (which have zero consumer `SELECT` grants), and `gold.fct_web_sales` / `gold.fct_web_returns` resolve dimension keys exclusively from unfiltered `silver.*` tables so materialized Gold datasets retain complete data even if the owner tests restricted group memberships.
+* **Declarative Persistence:** Row filters (`row_filter=...`) and column masks (`MASK ...`) are declared both via `ALTER MATERIALIZED VIEW` and inside `src/pipeline/03_gold.py` so pipeline updates preserve security metadata instead of reverting imperative DDL changes.
