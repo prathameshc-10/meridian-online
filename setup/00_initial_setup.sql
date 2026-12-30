@@ -1,6 +1,5 @@
 -- ============================================================================
 -- PHASE 0 (Section 5): Initial Catalog, Schemas, and Managed Volume Setup
--- Replace t07 with your assigned two-digit trainee ID (tNN) everywhere.
 -- ============================================================================
 
 -- 1. Confirm identity and available sample schemas
