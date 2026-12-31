@@ -1,2 +1,34 @@
-# (Phase 5) Declarative Automation Bundle root
-# Placeholder for databricks.yml configuration.
+bundle:
+  name: meridian_t05
+
+include:
+  - resources/*.yml
+
+variables:
+  trainee:
+    description: "Two-digit trainee number (NN)"
+    default: "05"
+  catalog:
+    description: "Unity Catalog name for Project Meridian"
+    default: "meridian_t05"
+  warehouse:
+    description: "2X-Small Serverless SQL Warehouse ID shared across SQL tasks and dashboards"
+    lookup:
+      warehouse: "Serverless Starter Warehouse"
+
+targets:
+  dev:
+    default: true
+    mode: development
+    presets:
+      name_prefix: ""
+      trigger_pause_status: PAUSED
+      pipelines_development: true
+      jobs_max_concurrent_runs: 1
+
+  prod:
+    presets:
+      name_prefix: ""
+      trigger_pause_status: UNPAUSED
+      pipelines_development: false
+      jobs_max_concurrent_runs: 1
