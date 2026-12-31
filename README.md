@@ -148,3 +148,24 @@ erDiagram
 ### Pipeline Refresh Identity & Silent-Filtering Safeguards
 * **Owner Refresh Identity:** `meridian_t05_pipeline` refreshes under the pipeline owner's identity. No row filters or column masks are placed on `bronze.*` or `silver.*` (which have zero consumer `SELECT` grants), and `gold.fct_web_sales` / `gold.fct_web_returns` resolve dimension keys exclusively from unfiltered `silver.*` tables so materialized Gold datasets retain complete data even if the owner tests restricted group memberships.
 * **Declarative Persistence:** Row filters (`row_filter=...`) and column masks (`MASK ...`) are declared both via `ALTER MATERIALIZED VIEW` and inside `src/pipeline/03_gold.py` so pipeline updates preserve security metadata instead of reverting imperative DDL changes.
+
+---
+
+## 5. Phase 5: Orchestration with Declarative Automation Bundles & Lakeflow Jobs
+
+### Handling Pre-Existing Section 5 Objects (`databricks bundle deployment bind`)
+* **Decision:** Define all six schemas (`landing`, `bronze`, `silver`, `gold`, `gov`, `ops`), the Managed Volume (`landing.raw_files`), and `meridian_t05_pipeline` as explicit YAML bundle resources, and attach them to the existing workspace objects using `databricks bundle deployment bind` prior to `databricks bundle deploy`.
+* **Justification:** Recreating Section 5 schemas or volumes from scratch would delete the landed batch files (`batch_001`–`batch_003`), erase Phase 1's Bronze Delta Lake transaction history, wipe Phase 2's multi-batch SCD Type 2 customer history, and consume daily serverless compute quota. Referencing them purely as variables would leave schema/volume drift outside bundle governance. Resource binding lets the bundle own and update the existing Unity Catalog objects and pipeline in place without destroying data.
+
+### Target & Preset Strategy on Databricks Free Edition
+* **Variables:** `trainee` (`05`), `catalog` (`meridian_t05`), and `warehouse` (resolved dynamically via `lookup` on `Serverless Starter Warehouse`).
+* **Targets:**
+  * `dev` (`default: true`, `mode: development`): Sets `presets.trigger_pause_status: PAUSED` so schedules deploy paused during testing, and sets `presets.name_prefix: ""` so DAB updates `meridian_t05_pipeline` and the six `meridian_t05` schemas directly rather than creating `[dev ...]` duplicates that would collide with Free Edition's single-active-pipeline limit.
+  * `prod`: Sets `presets.trigger_pause_status: UNPAUSED` and `pipelines_development: false` so Phase 10's scheduled production run activates automatically, while running under the workspace owner identity since Free Edition operates as a single-user workspace without dedicated service principals.
+
+### End-to-End Job DAG (`meridian_t05_job`) & Concurrency
+1. `01_governance_setup` (`sql_task`): Runs `src/governance/01_apply_governance.sql` first so `gov` entitlement tables, RLS/CLS UDFs, tags, and grants exist before pipeline materialized views reference them.
+2. `02_file_landing` (`notebook_task`): Runs `src/simulator/01_land_batches.py` driven by job parameter `batch_number` (`auto` picks the next sequential batch; passing an integer targets a specific batch).
+3. `03_medallion_pipeline` (`pipeline_task`): Runs incremental Bronze -> Silver -> Gold refresh on `meridian_t05_pipeline`.
+4. `04a_metric_views` (`sql_task`) & `04b_visual_data_prep` (`notebook_task` over `.designer.ipynb`): Run in parallel (2 concurrent tasks, respecting Free Edition's 5-concurrent-task ceiling).
+5. `05_data_quality_gate` (`notebook_task`): Evaluates 6 post-load checks (non-empty Gold tables, zero duplicate grain keys, zero orphan dimension FKs, Bronze = Silver + Quarantine reconciliation, sensitive-column mask compliance, and quarantine SLA threshold), logs every check row to `meridian_t05.ops.dq_run_results`, and fails the job if any check fails.
