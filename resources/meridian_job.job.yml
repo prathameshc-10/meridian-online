@@ -1,0 +1,101 @@
+resources:
+  jobs:
+    meridian_job:
+      name: meridian_t${var.trainee}_job
+      description: "End-to-end governed lakehouse orchestration for Meridian Online (Package 05)."
+      max_concurrent_runs: 1
+
+      # Daily schedule at 06:00 IST (auto-paused in dev target; active in prod target)
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: "Asia/Kolkata"
+        pause_status: UNPAUSED
+
+      # Failure notification sent to workspace owner email
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+
+      notification_settings:
+        no_alert_for_skipped_runs: true
+
+      # Job-level parameters (override per run to pick a specific batch, auto-advance, or test DQ thresholds)
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+        - name: batch_number
+          default: "auto"
+        - name: rows_per_batch
+          default: "3000"
+        - name: allow_overwrite
+          default: "false"
+        - name: max_quarantine_rate_pct
+          default: "5.0"
+
+      tasks:
+        # 1. Governance setup (tags, entitlement table, RLS/CLS UDFs, least-privilege grants)
+        - task_key: 01_governance_setup
+          description: "Ensure governed tags, site_entitlements, RLS/CLS UDFs, and Gold grants exist."
+          sql_task:
+            warehouse_id: ${var.warehouse}
+            file:
+              path: ../src/governance/01_apply_governance.sql
+              source: WORKSPACE
+
+        # 2. Parameterized file landing simulator (auto-picks next batch or lands chosen batch_number)
+        - task_key: 02_file_landing
+          description: "Land incremental fact batch and SCD Type 2 customer mutations into Managed Volume."
+          depends_on:
+            - task_key: 01_governance_setup
+          notebook_task:
+            notebook_path: ../src/simulator/01_land_batches.py
+            source: WORKSPACE
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              batch_number: "{{job.parameters.batch_number}}"
+              rows_per_batch: "{{job.parameters.rows_per_batch}}"
+              allow_overwrite: "{{job.parameters.allow_overwrite}}"
+
+        # 3. Medallion Lakeflow Spark Declarative Pipeline (Bronze -> Silver/Quarantine -> Gold)
+        - task_key: 03_medallion_pipeline
+          description: "Incremental refresh of Bronze, Silver, Quarantine, and Gold star schema."
+          depends_on:
+            - task_key: 02_file_landing
+          pipeline_task:
+            pipeline_id: ${resources.pipelines.meridian_pipeline.id}
+            full_refresh: false
+
+        # 4A. Unity Catalog Cross-Fact Metric View DDL (runs in parallel with 04B; 2 concurrent tasks <= 5 limit)
+        - task_key: 04a_metric_views
+          description: "Create or refresh gold.mv_online_performance YAML metric view."
+          depends_on:
+            - task_key: 03_medallion_pipeline
+          sql_task:
+            warehouse_id: ${var.warehouse}
+            file:
+              path: ../src/semantic/create_metric_view.sql
+              source: WORKSPACE
+
+        # 4B. Visual Data Prep (.designer.ipynb deployed via notebook_task per DAB specification)
+        - task_key: 04b_visual_data_prep
+          description: "Refresh gold.vdp_category_monthly_returns visual data prep workflow."
+          depends_on:
+            - task_key: 03_medallion_pipeline
+          notebook_task:
+            notebook_path: ../src/visual_prep/vdp_category_monthly_returns.designer.ipynb
+            source: WORKSPACE
+
+        # 5. Post-load Data Quality Gate logging to ops.dq_run_results
+        - task_key: 05_data_quality_gate
+          description: "Validate Gold grain, FKs, reconciliation, masks, and quarantine SLA; fail on violation."
+          depends_on:
+            - task_key: 04a_metric_views
+            - task_key: 04b_visual_data_prep
+          notebook_task:
+            notebook_path: ../src/ops/quality_gate.py
+            source: WORKSPACE
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+              job_run_id: "{{job.run_id}}"
+              batch_number: "{{job.parameters.batch_number}}"
+              max_quarantine_rate_pct: "{{job.parameters.max_quarantine_rate_pct}}"
