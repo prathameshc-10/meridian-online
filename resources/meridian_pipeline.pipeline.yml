@@ -1,0 +1,19 @@
+resources:
+  pipelines:
+    meridian_pipeline:
+      name: meridian_t${var.trainee}_pipeline
+      catalog: ${var.catalog}
+      schema: bronze
+      serverless: true
+      continuous: false
+      root_path: "../src/pipeline"
+      configuration:
+        meridian.catalog: ${var.catalog}
+        meridian.schema_prefix: ""
+      libraries:
+        - file:
+            path: ../src/pipeline/01_bronze.py
+        - file:
+            path: ../src/pipeline/02_silver.py
+        - file:
+            path: ../src/pipeline/03_gold.py

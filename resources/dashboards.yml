@@ -1,0 +1,11 @@
+resources:
+  dashboards:
+    meridian_online_kpi_dashboard:
+      display_name: "Meridian Online - Business KPI Dashboard (t${var.trainee})"
+      file_path: ../src/dashboards/meridian_online_kpis.lvdash.json
+      warehouse_id: ${var.warehouse}
+
+    meridian_ops_dashboard:
+      display_name: "Meridian Online - Platform Operations Dashboard (t${var.trainee})"
+      file_path: ../src/dashboards/meridian_ops_health.lvdash.json
+      warehouse_id: ${var.warehouse}

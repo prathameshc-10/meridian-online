@@ -1,0 +1,39 @@
+resources:
+  schemas:
+    landing_schema:
+      catalog_name: ${var.catalog}
+      name: landing
+      comment: "Raw file drops"
+
+    bronze_schema:
+      catalog_name: ${var.catalog}
+      name: bronze
+      comment: "Append-only raw tables"
+
+    silver_schema:
+      catalog_name: ${var.catalog}
+      name: silver
+      comment: "Validated, conformed tables"
+
+    gold_schema:
+      catalog_name: ${var.catalog}
+      name: gold
+      comment: "Business-ready models and metric views"
+
+    gov_schema:
+      catalog_name: ${var.catalog}
+      name: gov
+      comment: "Security functions and entitlement tables"
+
+    ops_schema:
+      catalog_name: ${var.catalog}
+      name: ops
+      comment: "Data quality results and monitoring"
+
+  volumes:
+    raw_files_volume:
+      catalog_name: ${var.catalog}
+      schema_name: landing
+      name: raw_files
+      volume_type: MANAGED
+      comment: "Landing zone for batch file drops"
